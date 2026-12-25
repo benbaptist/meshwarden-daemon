@@ -425,7 +425,10 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
             try:
                 result = await asyncio.wait_for(fut, 20.0)
             except asyncio.TimeoutError:
-                return pb.CommandResult(ok=False, error="no reply from the node")
+                return pb.CommandResult(
+                    ok=False,
+                    error="no reply. A repeater ignores a wrong password, so check it and try again.",
+                )
         finally:
             cancel()
         if result.type == EventType.LOGIN_FAILED:
