@@ -279,6 +279,39 @@ class ContactStore:
         (n,) = await cur.fetchone()  # type: ignore[misc]
         return n
 
+    async def get(self, public_key: str) -> dict[str, Any] | None:
+        cur = await self._db.c.execute(
+            "SELECT * FROM contacts WHERE public_key = ?", (public_key,)
+        )
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+class FavoriteStore:
+    """Contacts the user starred. A dashboard preference, kept with the data
+    so it survives a browser reset or a different device."""
+
+    def __init__(self, db: Database):
+        self._db = db
+
+    async def list(self) -> list[str]:
+        cur = await self._db.c.execute(
+            "SELECT public_key FROM favorites ORDER BY created_at, public_key"
+        )
+        return [r[0] for r in await cur.fetchall()]
+
+    async def set(self, public_key: str, favorite: bool) -> None:
+        if favorite:
+            await self._db.c.execute(
+                "INSERT INTO favorites (public_key, created_at) VALUES (?, ?)"
+                " ON CONFLICT(public_key) DO NOTHING",
+                (public_key, int(time.time())),
+            )
+        else:
+            await self._db.c.execute(
+                "DELETE FROM favorites WHERE public_key = ?", (public_key,)
+            )
+
 
 class ChannelStore:
     """Group channels keyed by secret, with the device slot each one occupies."""
@@ -389,8 +422,12 @@ class MessageStore:
     ) -> tuple[list[dict[str, Any]], int]:
         clauses, params = [], []
         if peer:
-            clauses.append("m.peer LIKE ?")
-            params.append(f"{peer}%")
+            # Peers are stored as the 6-byte prefix the node reports, while a
+            # caller usually has the full public key. Match either way round:
+            # a prefix query finds rows starting with it, a full key finds the
+            # rows whose stored prefix it starts with.
+            clauses.append("(m.peer LIKE ? OR ? LIKE m.peer || '%')")
+            params += [f"{peer}%", peer]
         if channel_idx is not None:
             clauses.append("m.channel_idx = ?")
             params.append(channel_idx)

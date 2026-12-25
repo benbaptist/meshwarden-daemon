@@ -148,7 +148,7 @@ class PingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rpc_defaults_and_errors_without_network(self):
         service = MeshCoreDaemonService(
-            Mock(), self.device, Mock(), self.contacts, Mock(), Mock(), Mock(), Mock(), None
+            Mock(), self.device, Mock(), self.contacts, Mock(), Mock(), Mock(), Mock(), Mock(), None
         )
         service._pings.ping = AsyncMock(return_value=(12.5, [1.0]))
         ctx = Mock(abort=AsyncMock(side_effect=RuntimeError("aborted")))

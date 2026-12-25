@@ -18,7 +18,7 @@ from ..config import Settings
 from ..device import DeviceManager, DeviceUnavailable
 from ..proxy import MeshCoreProxy
 from ..ping import PingManager
-from ..storage import ChannelStore, ContactStore, MessageStore, PacketStore
+from ..storage import ChannelStore, ContactStore, FavoriteStore, MessageStore, PacketStore
 from .pb import meshcored_pb2 as pb
 from .pb import meshcored_pb2_grpc
 
@@ -46,6 +46,7 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         contacts: ContactStore,
         messages: MessageStore,
         channels: ChannelStore,
+        favorites: FavoriteStore,
         channel_tracker: ChannelTracker,
         channel_backfill: ChannelBackfill,
         proxy: MeshCoreProxy | None,
@@ -56,6 +57,7 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         self._contacts = contacts
         self._messages = messages
         self._channels = channels
+        self._favorites = favorites
         self._channel_tracker = channel_tracker
         self._channel_backfill = channel_backfill
         self._proxy = proxy
@@ -306,6 +308,94 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         return pb.BackfillMessageChannelsResponse(
             decrypted=result.decrypted, inferred=result.inferred, unresolved=result.unresolved
         )
+
+    # ------------------------------------------------------------------ favorites
+
+    async def ListFavorites(self, request, context) -> pb.ListFavoritesResponse:
+        return pb.ListFavoritesResponse(public_keys=await self._favorites.list())
+
+    async def SetFavorite(self, request, context) -> pb.CommandResult:
+        key = (request.public_key or "").strip()
+        if not key:
+            return pb.CommandResult(ok=False, error="public_key is required")
+        if request.favorite and await self._contacts.get(key) is None:
+            return pb.CommandResult(ok=False, error="unknown contact")
+        await self._favorites.set(key, request.favorite)
+        return pb.CommandResult(ok=True)
+
+    # ------------------------------------------------------------------ remote admin
+
+    async def _admin_contact(self, public_key: str, types: tuple[int, ...]) -> tuple[dict[str, Any] | None, str]:
+        key = (public_key or "").strip()
+        if not key:
+            return None, "public_key is required"
+        contact = await self._contacts.get(key)
+        if contact is None:
+            return None, "unknown contact"
+        if contact.get("type") not in types:
+            return None, "this contact does not accept remote commands"
+        return contact, ""
+
+    async def SendRepeaterCommand(self, request, context) -> pb.CommandResult:
+        contact, error = await self._admin_contact(request.public_key, (2, 3))
+        if contact is None:
+            return pb.CommandResult(ok=False, error=error)
+        command = (request.command or "").strip()
+        if not command:
+            return pb.CommandResult(ok=False, error="command is empty")
+        event, error = await self._run(
+            "send_cmd", request.public_key, command, dst_type=contact["type"]
+        )
+        if error:
+            return pb.CommandResult(ok=False, error=error)
+        # Keep the command in the history next to the reply the node sends
+        # back, so the console survives a reload.
+        await self._messages.add(
+            direction="out",
+            scope="contact",
+            peer=request.public_key[:12],
+            txt_type=3,  # TXT_TYPE_CLI_CMD
+            text=command,
+            origin="daemon",
+        )
+        return pb.CommandResult(ok=True)
+
+    async def RoomLogin(self, request, context) -> pb.CommandResult:
+        contact, error = await self._admin_contact(request.public_key, (3,))
+        if contact is None:
+            return pb.CommandResult(ok=False, error=error)
+        prefix = request.public_key[:12].lower()
+
+        def matches(event: Event) -> bool:
+            # The push frame carries the 6-byte sender prefix; a frame with no
+            # prefix at all is still ours (only one login is in flight).
+            got = str((event.attributes or {}).get("pubkey_prefix") or "").lower()
+            return not got or got == prefix
+
+        fut, cancel = self._device.subscribe_once(
+            (EventType.LOGIN_SUCCESS, EventType.LOGIN_FAILED), matches
+        )
+        try:
+            event, error = await self._run(
+                "send_login", request.public_key, request.password
+            )
+            if error:
+                return pb.CommandResult(ok=False, error=error)
+            try:
+                result = await asyncio.wait_for(fut, 15.0)
+            except asyncio.TimeoutError:
+                return pb.CommandResult(ok=False, error="no reply from the room server")
+        finally:
+            cancel()
+        if result.type == EventType.LOGIN_FAILED:
+            return pb.CommandResult(ok=False, error="the room server rejected the password")
+        return pb.CommandResult(ok=True, json=_dumps(result.payload or {}))
+
+    async def RoomLogout(self, request, context) -> pb.CommandResult:
+        contact, error = await self._admin_contact(request.public_key, (3,))
+        if contact is None:
+            return pb.CommandResult(ok=False, error=error)
+        return await self._command_result("send_logout", request.public_key)
 
     # ------------------------------------------------------------------ packets
 

@@ -105,6 +105,51 @@ class DeviceManager:
     def add_connection_listener(self, listener: Callable[[bool], None]) -> None:
         self._connection_listeners.append(listener)
 
+    def subscribe_once(
+        self,
+        event_types: tuple[EventType, ...],
+        predicate: Callable[[Event], bool],
+    ) -> tuple[asyncio.Future[Event], Callable[[], None]]:
+        """Register a one-shot listener; returns ``(future, cancel)``.
+
+        The subscription is installed synchronously, so a command sent right
+        after cannot race the response. Used for exchanges the companion
+        protocol answers with a *push* frame rather than a reply to the
+        command (a room login, for instance).
+        """
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[Event] = loop.create_future()
+
+        async def handler(event: Event) -> None:
+            if fut.done():
+                return
+            try:
+                if predicate(event):
+                    fut.set_result(event)
+            except Exception:
+                logger.exception("event predicate failed")
+
+        subs = []
+        for event_type in event_types:
+            self._event_subs.append((event_type, handler))
+            mc = self.mc
+            if mc is not None:
+                subs.append(mc.subscribe(event_type, handler))
+
+        def cancel() -> None:
+            for event_type in event_types:
+                try:
+                    self._event_subs.remove((event_type, handler))
+                except ValueError:
+                    pass
+            for sub in subs:
+                try:
+                    sub.unsubscribe()
+                except Exception:
+                    logger.debug("unsubscribe failed", exc_info=True)
+
+        return fut, cancel
+
     @property
     def is_connected(self) -> bool:
         return self.mc is not None and self._connected.is_set()

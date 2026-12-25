@@ -121,6 +121,14 @@ MIGRATIONS: list[str] = [
              THEN lastmod ELSE 0 END
     );
     """,
+    # v4: server-side favorites. A dashboard preference, but one that has to
+    # survive a browser reset or a different device, so it lives with the data.
+    """
+    CREATE TABLE favorites (
+        public_key TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL
+    );
+    """,
 ]
 
 

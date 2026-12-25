@@ -16,6 +16,7 @@ from .storage import (
     ChannelStore,
     ContactStore,
     Database,
+    FavoriteStore,
     MessageStore,
     PacketStore,
     RetentionService,
@@ -43,6 +44,7 @@ class Daemon:
         contacts = ContactStore(db)
         messages = MessageStore(db)
         channels = ChannelStore(db)
+        favorites = FavoriteStore(db)
         retention = RetentionService(settings, db, packets, messages)
 
         device = DeviceManager(settings)
@@ -57,7 +59,7 @@ class Daemon:
 
         service = MeshCoreDaemonService(
             settings, device, packets, contacts, messages,
-            channels, channel_tracker, channel_backfill, proxy,
+            channels, favorites, channel_tracker, channel_backfill, proxy,
         )
         grpc_server = GrpcServer(settings, service)
         device.add_connection_listener(grpc_server.set_device_health)

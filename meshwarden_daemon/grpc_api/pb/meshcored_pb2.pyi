@@ -416,6 +416,42 @@ class ListChannelsResponse(_message.Message):
     channels: _containers.RepeatedCompositeFieldContainer[ChannelInfo]
     def __init__(self, channels: _Optional[_Iterable[_Union[ChannelInfo, _Mapping]]] = ...) -> None: ...
 
+class ListFavoritesResponse(_message.Message):
+    __slots__ = ("public_keys",)
+    PUBLIC_KEYS_FIELD_NUMBER: _ClassVar[int]
+    public_keys: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, public_keys: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class SetFavoriteRequest(_message.Message):
+    __slots__ = ("public_key", "favorite")
+    PUBLIC_KEY_FIELD_NUMBER: _ClassVar[int]
+    FAVORITE_FIELD_NUMBER: _ClassVar[int]
+    public_key: str
+    favorite: bool
+    def __init__(self, public_key: _Optional[str] = ..., favorite: _Optional[bool] = ...) -> None: ...
+
+class SendRepeaterCommandRequest(_message.Message):
+    __slots__ = ("public_key", "command")
+    PUBLIC_KEY_FIELD_NUMBER: _ClassVar[int]
+    COMMAND_FIELD_NUMBER: _ClassVar[int]
+    public_key: str
+    command: str
+    def __init__(self, public_key: _Optional[str] = ..., command: _Optional[str] = ...) -> None: ...
+
+class RoomLoginRequest(_message.Message):
+    __slots__ = ("public_key", "password")
+    PUBLIC_KEY_FIELD_NUMBER: _ClassVar[int]
+    PASSWORD_FIELD_NUMBER: _ClassVar[int]
+    public_key: str
+    password: str
+    def __init__(self, public_key: _Optional[str] = ..., password: _Optional[str] = ...) -> None: ...
+
+class RoomLogoutRequest(_message.Message):
+    __slots__ = ("public_key",)
+    PUBLIC_KEY_FIELD_NUMBER: _ClassVar[int]
+    public_key: str
+    def __init__(self, public_key: _Optional[str] = ...) -> None: ...
+
 class ChannelSecret(_message.Message):
     __slots__ = ("name", "secret")
     NAME_FIELD_NUMBER: _ClassVar[int]
