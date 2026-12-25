@@ -336,6 +336,47 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
             return None, "this contact does not accept remote commands"
         return contact, ""
 
+    async def _push_contact(self, contact: dict[str, Any]) -> tuple[bool, str]:
+        """Put a contact back on the node's own list.
+
+        The companion radio keeps a contact list of its own; the daemon keeps
+        the full archive, so a node that has evicted a contact cannot address
+        it. Remote admin needs the node to know the destination, so re-add it
+        from the archived record before sending.
+        """
+        try:
+            payload = json.loads(contact.get("raw_json") or "{}")
+        except ValueError:
+            payload = {}
+        if not payload:
+            payload = {
+                "public_key": contact["public_key"],
+                "type": contact["type"],
+                "flags": contact["flags"] or 0,
+                "out_path_hash_mode": 0,
+                "out_path_len": contact["out_path_len"] if contact["out_path_len"] is not None else -1,
+                "out_path": contact["out_path"] or "",
+                "adv_name": contact["adv_name"] or "",
+                "adv_lat": contact["adv_lat"] or 0.0,
+                "adv_lon": contact["adv_lon"] or 0.0,
+                "last_advert": contact["last_advert"] or 0,
+            }
+        event, error = await self._run("add_contact", payload)
+        if error:
+            return False, error
+        await self._contacts.upsert(payload, on_device=True)
+        return True, ""
+
+    async def _admin_run(self, name: str, contact: dict[str, Any], *args: Any, **kwargs: Any) -> tuple[Event | None, str]:
+        """Run a remote-admin command, re-adding the contact to the node once
+        if the node does not know the destination."""
+        event, error = await self._run(name, *args, **kwargs)
+        if error and "NOT_FOUND" in error:
+            ok, _ = await self._push_contact(contact)
+            if ok:
+                event, error = await self._run(name, *args, **kwargs)
+        return event, error
+
     async def SendRepeaterCommand(self, request, context) -> pb.CommandResult:
         contact, error = await self._admin_contact(request.public_key, (2, 3))
         if contact is None:
@@ -343,8 +384,8 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         command = (request.command or "").strip()
         if not command:
             return pb.CommandResult(ok=False, error="command is empty")
-        event, error = await self._run(
-            "send_cmd", request.public_key, command, dst_type=contact["type"]
+        event, error = await self._admin_run(
+            "send_cmd", contact, request.public_key, command, dst_type=contact["type"]
         )
         if error:
             return pb.CommandResult(ok=False, error=error)
@@ -376,8 +417,8 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
             (EventType.LOGIN_SUCCESS, EventType.LOGIN_FAILED), matches
         )
         try:
-            event, error = await self._run(
-                "send_login", request.public_key, request.password
+            event, error = await self._admin_run(
+                "send_login", contact, request.public_key, request.password
             )
             if error:
                 return pb.CommandResult(ok=False, error=error)
