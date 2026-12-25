@@ -402,7 +402,7 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         return pb.CommandResult(ok=True)
 
     async def RoomLogin(self, request, context) -> pb.CommandResult:
-        contact, error = await self._admin_contact(request.public_key, (3,))
+        contact, error = await self._admin_contact(request.public_key, (2, 3))
         if contact is None:
             return pb.CommandResult(ok=False, error=error)
         prefix = request.public_key[:12].lower()
@@ -423,9 +423,9 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
             if error:
                 return pb.CommandResult(ok=False, error=error)
             try:
-                result = await asyncio.wait_for(fut, 15.0)
+                result = await asyncio.wait_for(fut, 20.0)
             except asyncio.TimeoutError:
-                return pb.CommandResult(ok=False, error="no reply from the room server")
+                return pb.CommandResult(ok=False, error="no reply from the node")
         finally:
             cancel()
         if result.type == EventType.LOGIN_FAILED:
@@ -433,7 +433,7 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         return pb.CommandResult(ok=True, json=_dumps(result.payload or {}))
 
     async def RoomLogout(self, request, context) -> pb.CommandResult:
-        contact, error = await self._admin_contact(request.public_key, (3,))
+        contact, error = await self._admin_contact(request.public_key, (2, 3))
         if contact is None:
             return pb.CommandResult(ok=False, error=error)
         return await self._command_result("send_logout", request.public_key)
