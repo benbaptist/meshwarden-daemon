@@ -281,6 +281,10 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
                     channel_source=r["channel_source"] or "",
                     sender_prefix=r["sender_prefix"] or "",
                     sender_name=names.get((r["sender_prefix"] or "").lower(), ""),
+                    rssi=r["rssi"] or 0.0,
+                    path=r["path"] or "",
+                    path_hash_mode=r["path_hash_mode"] if r["path_hash_mode"] is not None else -1,
+                    trip_ms=r["trip_ms"] or 0.0,
                 )
                 for r in rows
             ],
@@ -498,6 +502,10 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
                     path=r["path"] or "",
                     payload_len=r["payload_len"] or 0,
                     payload_hex=r["payload_hex"] or "",
+                    path_hash_size=r["path_hash_size"] or 0,
+                    transport_code=r["transport_code"] or "",
+                    scope=r["scope"] or "",
+                    payload_ver=r["payload_ver"] or 0,
                 )
                 for r in rows
             ],

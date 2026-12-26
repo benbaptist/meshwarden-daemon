@@ -134,6 +134,22 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE messages ADD COLUMN sender_prefix TEXT;
     """,
+    # v6: radio metadata that only exists at the moment a packet or message
+    # arrives. A path is a run of hop hashes whose width (1, 2 or 4 bytes) is
+    # in the packet header, so the hex alone cannot be split into hops; the
+    # transport code names the scope a packet was sent in. Channel messages
+    # carry the correlated RSSI and route of the packet that delivered them,
+    # and an ack carries the round-trip time.
+    """
+    ALTER TABLE packets ADD COLUMN path_hash_size INTEGER;
+    ALTER TABLE packets ADD COLUMN transport_code TEXT;
+    ALTER TABLE packets ADD COLUMN scope TEXT;
+    ALTER TABLE packets ADD COLUMN payload_ver INTEGER;
+    ALTER TABLE messages ADD COLUMN rssi REAL;
+    ALTER TABLE messages ADD COLUMN path TEXT;
+    ALTER TABLE messages ADD COLUMN path_hash_mode INTEGER;
+    ALTER TABLE messages ADD COLUMN trip_ms REAL;
+    """,
 ]
 
 

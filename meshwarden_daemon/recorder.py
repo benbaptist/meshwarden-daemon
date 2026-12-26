@@ -59,6 +59,10 @@ class EventRecorder:
             path=p.get("path"),
             payload_len=p.get("payload_length") or (len(payload_hex) // 2 if payload_hex else 0),
             payload_hex=payload_hex,
+            path_hash_size=p.get("path_hash_size"),
+            transport_code=p.get("transport_code"),
+            scope=p.get("scope"),
+            payload_ver=p.get("payload_ver"),
         )
 
     async def _on_raw_data(self, event: Event) -> None:
@@ -94,6 +98,7 @@ class EventRecorder:
             text=p.get("text", ""),
             snr=p.get("SNR"),
             path_len=p.get("path_len"),
+            path_hash_mode=p.get("path_hash_mode"),
             origin="device",
         )
 
@@ -107,14 +112,21 @@ class EventRecorder:
             sender_timestamp=p.get("sender_timestamp"),
             text=p.get("text", ""),
             snr=p.get("SNR"),
+            # The library correlates a channel message with the packet that
+            # carried it, so the route and RSSI of that packet are known.
+            rssi=p.get("RSSI"),
             path_len=p.get("path_len"),
+            path=p.get("path"),
+            path_hash_mode=p.get("path_hash_mode"),
             origin="device",
         )
 
     async def _on_ack(self, event: Event) -> None:
-        code = (event.payload or {}).get("code")
+        p: dict[str, Any] = event.payload or {}
+        code = p.get("code")
         if code:
-            await self._messages.mark_acked(code)
+            trip = p.get("trip_time")
+            await self._messages.mark_acked(code, float(trip) if trip is not None else None)
 
     # ------------------------------------------------------------------ contacts
 

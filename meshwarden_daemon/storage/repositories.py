@@ -36,12 +36,17 @@ class PacketStore:
         path: Any | None,
         payload_len: int,
         payload_hex: str | None,
+        path_hash_size: int | None = None,
+        transport_code: str | None = None,
+        scope: str | None = None,
+        payload_ver: int | None = None,
     ) -> None:
         c = self._db.c
         await c.execute(
             "INSERT INTO packets (ts, kind, snr, rssi, route_type, payload_type,"
-            " path_len, path, payload_len, payload_hex)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " path_len, path, payload_len, payload_hex, path_hash_size,"
+            " transport_code, scope, payload_ver)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 ts,
                 kind,
@@ -53,6 +58,10 @@ class PacketStore:
                 json.dumps(path) if path is not None else None,
                 payload_len,
                 payload_hex if self._store_payloads else None,
+                path_hash_size,
+                transport_code,
+                scope,
+                payload_ver,
             ),
         )
         bucket = ts - ts % 3600
@@ -368,7 +377,10 @@ class MessageStore:
         sender_timestamp: int | None = None,
         sender_prefix: str | None = None,
         snr: float | None = None,
+        rssi: float | None = None,
         path_len: int | None = None,
+        path: str | None = None,
+        path_hash_mode: int | None = None,
         expected_ack: str | None = None,
         origin: str = "device",
     ) -> int:
@@ -398,8 +410,8 @@ class MessageStore:
         cur = await self._db.c.execute(
             "INSERT INTO messages (ts, direction, scope, peer, channel_idx, channel_id,"
             " channel_source, txt_type, sender_timestamp, sender_prefix, text, snr,"
-            " path_len, expected_ack, origin)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " rssi, path_len, path, path_hash_mode, expected_ack, origin)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 int(time.time()),
                 direction,
@@ -413,17 +425,21 @@ class MessageStore:
                 sender_prefix,
                 text,
                 snr,
+                rssi,
                 path_len,
+                path,
+                path_hash_mode,
                 expected_ack,
                 origin,
             ),
         )
         return cur.lastrowid or 0
 
-    async def mark_acked(self, ack_code: str) -> bool:
+    async def mark_acked(self, ack_code: str, trip_ms: float | None = None) -> bool:
         cur = await self._db.c.execute(
-            "UPDATE messages SET acked = 1 WHERE expected_ack = ? AND acked = 0",
-            (ack_code,),
+            "UPDATE messages SET acked = 1, trip_ms = COALESCE(?, trip_ms)"
+            " WHERE expected_ack = ? AND acked = 0",
+            (trip_ms, ack_code),
         )
         return cur.rowcount > 0
 
