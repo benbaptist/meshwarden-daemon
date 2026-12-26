@@ -87,6 +87,10 @@ class EventRecorder:
             peer=p.get("pubkey_prefix"),
             txt_type=p.get("txt_type"),
             sender_timestamp=p.get("sender_timestamp"),
+            # Signed text (txt_type 2, e.g. a room server post) carries the
+            # author's 4-byte public key prefix; the library calls it
+            # "signature".
+            sender_prefix=p.get("signature") if p.get("txt_type") == 2 else None,
             text=p.get("text", ""),
             snr=p.get("SNR"),
             path_len=p.get("path_len"),

@@ -258,6 +258,7 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
             limit=request.limit or 100,
             offset=request.offset,
         )
+        names = await self._messages.sender_names(r["sender_prefix"] for r in rows)
         return pb.ListMessagesResponse(
             total=total,
             messages=[
@@ -278,6 +279,8 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
                     channel_id=r["channel_id"],
                     channel_name=r["channel_name"] or "",
                     channel_source=r["channel_source"] or "",
+                    sender_prefix=r["sender_prefix"] or "",
+                    sender_name=names.get((r["sender_prefix"] or "").lower(), ""),
                 )
                 for r in rows
             ],

@@ -366,6 +366,7 @@ class MessageStore:
         channel_idx: int | None = None,
         txt_type: int | None = None,
         sender_timestamp: int | None = None,
+        sender_prefix: str | None = None,
         snr: float | None = None,
         path_len: int | None = None,
         expected_ack: str | None = None,
@@ -380,8 +381,9 @@ class MessageStore:
             channel_id = row[0] if row else None
         cur = await self._db.c.execute(
             "INSERT INTO messages (ts, direction, scope, peer, channel_idx, channel_id,"
-            " channel_source, txt_type, sender_timestamp, text, snr, path_len, expected_ack, origin)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " channel_source, txt_type, sender_timestamp, sender_prefix, text, snr,"
+            " path_len, expected_ack, origin)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 int(time.time()),
                 direction,
@@ -392,6 +394,7 @@ class MessageStore:
                 "slot" if channel_id is not None else None,
                 txt_type,
                 sender_timestamp,
+                sender_prefix,
                 text,
                 snr,
                 path_len,
@@ -454,6 +457,29 @@ class MessageStore:
             params + [min(max(limit, 1), 1000), offset],
         )
         return _rows_to_dicts(await cur.fetchall()), total
+
+    async def sender_names(self, prefixes: Iterable[str]) -> dict[str, str]:
+        """Map 4-byte author prefixes (hex) to contact names.
+
+        Signed posts (room server posts) identify their author by the first
+        4 bytes of their public key. Unknown prefixes are left out; the most
+        recently heard contact wins if two share a prefix.
+        """
+        wanted = sorted({p.lower() for p in prefixes if p})
+        if not wanted:
+            return {}
+        marks = ",".join("?" * len(wanted))
+        cur = await self._db.c.execute(
+            "SELECT substr(public_key, 1, 8) AS prefix, adv_name FROM contacts"
+            f" WHERE substr(public_key, 1, 8) IN ({marks})"
+            " ORDER BY last_seen DESC",
+            wanted,
+        )
+        names: dict[str, str] = {}
+        for row in await cur.fetchall():
+            if row["adv_name"]:
+                names.setdefault(row["prefix"], row["adv_name"])
+        return names
 
     async def channel_backfill_candidates(self, *, include_inferred: bool) -> list[dict[str, Any]]:
         """Channel messages whose channel is unknown (or only inferred)."""

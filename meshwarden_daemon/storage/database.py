@@ -129,6 +129,11 @@ MIGRATIONS: list[str] = [
         created_at INTEGER NOT NULL
     );
     """,
+    # v5: room server posts arrive as signed text (txt_type 2) carrying the
+    # author's 4-byte public key prefix; keep it so the sender can be named.
+    """
+    ALTER TABLE messages ADD COLUMN sender_prefix TEXT;
+    """,
 ]
 
 
