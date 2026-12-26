@@ -404,11 +404,39 @@ class MeshCoreDaemonService(meshcored_pb2_grpc.MeshCoreDaemonServicer):
         )
         return pb.CommandResult(ok=True)
 
+    async def _reset_room_sync(self, contact: dict[str, Any], prefix: str) -> None:
+        """Make a room server re-send its board on the next login.
+
+        The node remembers how far into a room's posts it has synced
+        (sync_since) and the room only sends posts after that. A post's author
+        is only in the post itself, so posts stored before the daemon kept the
+        author cannot be attributed any other way. Dropping the contact from
+        the node and adding it back from the archive resets that cursor; the
+        room then re-sends its board (up to 32 posts) and the recorder fills
+        the authors into the rows it already has.
+        """
+        if await self._messages.room_sync_reset_done(prefix):
+            return
+        if await self._messages.missing_sender_count(prefix) == 0:
+            return
+        event, error = await self._run("remove_contact", contact["public_key"])
+        if error:
+            logger.warning("room sync reset: could not drop %s from the node: %s", prefix, error)
+            return
+        ok, error = await self._push_contact(contact)
+        if not ok:
+            logger.warning("room sync reset: could not re-add %s: %s", prefix, error)
+            return
+        await self._messages.mark_room_sync_reset(prefix)
+        logger.info("room sync reset: %s will re-send its board on login", prefix)
+
     async def RoomLogin(self, request, context) -> pb.CommandResult:
         contact, error = await self._admin_contact(request.public_key, (2, 3))
         if contact is None:
             return pb.CommandResult(ok=False, error=error)
         prefix = request.public_key[:12].lower()
+        if contact.get("type") == 3:  # room server
+            await self._reset_room_sync(contact, prefix)
 
         def matches(event: Event) -> bool:
             # The push frame carries the 6-byte sender prefix; a frame with no

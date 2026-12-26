@@ -372,6 +372,22 @@ class MessageStore:
         expected_ack: str | None = None,
         origin: str = "device",
     ) -> int:
+        # A room server re-sends its board when the node's sync cursor for it
+        # is reset. Match a re-sent post to the row we already have and fill
+        # in the author instead of storing the post twice.
+        if txt_type == 2 and sender_prefix:
+            cur = await self._db.c.execute(
+                "SELECT id FROM messages WHERE scope = ? AND peer = ?"
+                " AND sender_timestamp = ? AND text = ? AND txt_type = 2",
+                (scope, peer, sender_timestamp, text),
+            )
+            row = await cur.fetchone()
+            if row is not None:
+                await self._db.c.execute(
+                    "UPDATE messages SET sender_prefix = ? WHERE id = ?",
+                    (sender_prefix, row["id"]),
+                )
+                return row["id"]
         # Channel messages are attributed to the channel currently in their
         # slot; the backfill can later upgrade this to a decrypted match.
         channel_id = None
@@ -457,6 +473,30 @@ class MessageStore:
             params + [min(max(limit, 1), 1000), offset],
         )
         return _rows_to_dicts(await cur.fetchall()), total
+
+    async def missing_sender_count(self, peer: str) -> int:
+        """Signed posts from this peer whose author we never learned."""
+        cur = await self._db.c.execute(
+            "SELECT COUNT(*) FROM messages WHERE scope = 'contact' AND peer = ?"
+            " AND txt_type = 2 AND (sender_prefix IS NULL OR sender_prefix = '')",
+            (peer,),
+        )
+        (n,) = await cur.fetchone()  # type: ignore[misc]
+        return n
+
+    async def room_sync_reset_done(self, peer: str) -> bool:
+        """Whether we already asked this room to re-send its board."""
+        cur = await self._db.c.execute(
+            "SELECT value FROM meta WHERE key = ?", (f"room_sync_reset:{peer}",)
+        )
+        return (await cur.fetchone()) is not None
+
+    async def mark_room_sync_reset(self, peer: str) -> None:
+        await self._db.c.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (f"room_sync_reset:{peer}", str(int(time.time()))),
+        )
 
     async def sender_names(self, prefixes: Iterable[str]) -> dict[str, str]:
         """Map 4-byte author prefixes (hex) to contact names.

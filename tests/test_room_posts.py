@@ -52,6 +52,30 @@ class RoomPostSenderTest(unittest.IsolatedAsyncioTestCase):
         names = await self.messages.sender_names([AUTHOR, "ffffffff"])
         self.assertEqual(names, {AUTHOR: "Ann"})
 
+    async def test_resent_post_fills_in_the_author_instead_of_duplicating(self):
+        # A room server re-sends its board after a sync reset: the same post,
+        # now carrying the author prefix.
+        await self.messages.add(direction="in", scope="contact", peer=ROOM, txt_type=2,
+                                sender_timestamp=1793124884, text="Hobby", origin="device")
+        self.assertEqual(await self.messages.missing_sender_count(ROOM), 1)
+
+        await self.messages.add(direction="in", scope="contact", peer=ROOM, txt_type=2,
+                                sender_timestamp=1793124884, text="Hobby",
+                                sender_prefix=AUTHOR, origin="device")
+        rows, total = await self.messages.list(peer=ROOM)
+        self.assertEqual(total, 1)
+        self.assertEqual(rows[0]["sender_prefix"], AUTHOR)
+        self.assertEqual(await self.messages.missing_sender_count(ROOM), 0)
+
+    async def test_another_post_in_the_same_second_is_kept(self):
+        await self.messages.add(direction="in", scope="contact", peer=ROOM, txt_type=2,
+                                sender_timestamp=1793124884, text="Hobby", origin="device")
+        await self.messages.add(direction="in", scope="contact", peer=ROOM, txt_type=2,
+                                sender_timestamp=1793124884, text="Other",
+                                sender_prefix=AUTHOR, origin="device")
+        _, total = await self.messages.list(peer=ROOM)
+        self.assertEqual(total, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
